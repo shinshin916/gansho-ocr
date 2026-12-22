@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob: data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>願書 一括読み取り</title>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="data:,">
+<script src="vendor/xlsx/xlsx.full.min.js"></script>
+</head>
+<body>
+<header>
+  <h1>願書 一括読み取り</h1>
+  <p>テンプレートに従って願書PDFを読み取り、Excelに出力します。処理はこのブラウザ内だけで行い、外部へは送信しません。 <a href="index.html">トップへ戻る</a></p>
+</header>
+
+<div class="wrap">
+  <div class="panel">
+    <div class="row">
+      <label>① テンプレート(テンプレート作成で保存したJSON)</label>
+      <input type="file" id="templateInput" accept="application/json,.json">
+      <div class="hint" id="templateHint"></div>
+    </div>
+    <div class="row">
+      <label>② 郵便番号辞書(任意・住所の自動補正用)</label>
+      <div id="zipHint" class="hint">確認中...</div>
+      <input type="file" id="zipcodeInput" accept=".csv,.CSV">
+      <div class="hint">日本郵便の KEN_ALL.CSV(または utf_ken_all.csv)を一度選ぶと、このブラウザに保存され次回から自動で使われます。</div>
+    </div>
+    <div class="row">
+      <label>③ 読み取る願書PDF(複数選択可)</label>
+      <input type="file" id="pdfInput" accept="application/pdf" multiple>
+      <div class="hint">1人1ファイルでも、1つのPDFに複数人分(1ページ=1人)がまとまっていても、どちらでも処理できます。</div>
+    </div>
+    <button id="startBtn">④ 一括読み取り開始</button>
+    <button id="stopBtn" class="btn-danger" style="display:none;">中断する</button>
+    <progress id="progressBar" value="0" max="1" style="display:none;"></progress>
+    <div class="hint">処理中でも「Excelに出力」はいつでも押せます(その時点までの結果を出力)。処理中はこのページを閉じないでください。</div>
+    <div id="mainStatus" class="status info" style="display:none;"></div>
+  </div>
+
+  <div class="panel">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <label style="margin:0;">結果一覧(黄色 = 信頼度が低い/要確認。目視で確認してください)</label>
+      <button id="exportBtn" disabled>Excelに出力</button>
+    </div>
+    <div class="table-scroll">
+      <table id="resultTable">
+        <thead><tr id="resultHeader"><th>ファイル名</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<script type="module" src="assets/batch.js"></script>
+</body>
+</html>

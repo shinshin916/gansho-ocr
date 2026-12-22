@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob: data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>願書テンプレート作成</title>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header>
+  <h1>願書テンプレート作成</h1>
+  <p>サンプル願書PDFを読み込み、氏名・住所などの枠を指定して保存します。処理はこのブラウザ内だけで行います。 <a href="index.html">トップへ戻る</a></p>
+</header>
+
+<div class="wrap flex" style="max-width:none;">
+  <div class="panel canvas-panel">
+    <div class="row">
+      <label>① サンプル願書PDFを選択</label>
+      <input type="file" id="pdfInput" accept="application/pdf">
+    </div>
+    <div id="canvasHolder">
+      <canvas id="canvas" width="800" height="1100"></canvas>
+    </div>
+    <div id="renderStatus" class="status info" style="display:none;"></div>
+  </div>
+
+  <div class="panel side-panel">
+    <div class="row">
+      <label>② 項目名(例: 氏名、住所、郵便番号)</label>
+      <input type="text" id="fieldName" placeholder="例: 氏名">
+    </div>
+    <div class="row">
+      <label>③ 種類</label>
+      <select id="fieldType">
+        <option value="name">氏名</option>
+        <option value="address">住所(郵便番号で自動補正)</option>
+        <option value="zipcode">郵便番号(住所辞書と照合)</option>
+        <option value="text">その他文字</option>
+      </select>
+    </div>
+    <button id="startDrawBtn">④ この項目の枠を描く</button>
+    <div class="hint" id="drawHint">PDFを読み込んでから「枠を描く」を押し、画像上をドラッグしてください。</div>
+
+    <hr>
+    <label>定義済みの項目</label>
+    <table id="fieldTable">
+      <thead><tr><th>項目名</th><th>種類</th><th>試し読み</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <button id="tryOcrBtn" class="btn-secondary" style="margin-top:8px;">このサンプルで試し読み</button>
+    <div class="hint">枠の位置で正しく読めるか、本番の前に確認できます。</div>
+    <div id="tryStatus" class="status info" style="display:none;"></div>
+
+    <hr>
+    <div class="row">
+      <label>様式名(テンプレートのファイル名に使用)</label>
+      <input type="text" id="formName" placeholder="例: 入学願書2027">
+    </div>
+    <button id="saveTemplateBtn">テンプレートを保存(JSON)</button>
+    <label style="margin-top:12px;">保存したテンプレートを読み込んで編集</label>
+    <input type="file" id="templateInput" accept="application/json,.json">
+    <div class="hint">Python版で作ったテンプレートもそのまま使えます。</div>
+  </div>
+</div>
+<script type="module" src="assets/designer.js"></script>
+</body>
+</html>

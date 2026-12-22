@@ -1,0 +1,11 @@
+このツールは以下のオープンソースソフトウェア・モデルを同梱しています。
+
+- PaddleOCR.js (@paddleocr/paddleocr-js) - Apache License 2.0 - PaddlePaddle Authors
+- PP-OCRv5 mobile 文字検出・認識モデル(ONNX形式) - Apache License 2.0 - PaddlePaddle Authors
+  辞書(ppocrv5_dict.txt)は PaddleOCR 公式リポジトリのものを使用
+- ONNX Runtime Web (onnxruntime-web) - MIT License - Microsoft Corporation
+- OpenCV.js (@techstark/opencv-js) - Apache License 2.0
+- Clipper (clipper-lib) - Boost Software License 1.0 - Angus Johnson
+- js-yaml - MIT License
+- PDF.js (pdfjs-dist) - Apache License 2.0 - Mozilla Foundation
+- SheetJS Community Edition (xlsx) - Apache License 2.0

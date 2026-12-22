@@ -1,0 +1,41 @@
+body { font-family: "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif; margin: 0; background: #f4f5f7; color: #222; }
+header { background: #2c3e50; color: #fff; padding: 14px 20px; }
+header h1 { font-size: 18px; margin: 0; }
+header p { font-size: 12px; margin: 4px 0 0; color: #cfd8e3; }
+header a { color: #cfe3ff; }
+.wrap { padding: 16px; max-width: 1100px; margin: 0 auto; }
+.flex { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.panel { background: #fff; border-radius: 8px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.1); margin-bottom: 16px; }
+.canvas-panel { flex: 1 1 600px; min-width: 320px; }
+.side-panel { flex: 0 0 340px; }
+#canvasHolder { position: relative; overflow: auto; border: 1px solid #ccc; max-height: 80vh; }
+#canvas { display: block; cursor: crosshair; }
+.row { margin-bottom: 12px; }
+label { display: block; font-size: 13px; color: #555; margin-bottom: 4px; font-weight: bold; }
+input[type=text], select { width: 100%; padding: 6px; box-sizing: border-box; font-size: 14px; }
+input[type=file] { font-size: 13px; }
+button { padding: 9px 14px; font-size: 14px; border: none; border-radius: 5px; cursor: pointer; background: #2c3e50; color: #fff; margin: 0 6px 6px 0; }
+button:disabled { background: #aab2bd; cursor: not-allowed; }
+.btn-secondary { background: #e0e4e9; color: #222; }
+.btn-danger { background: #e74c3c; color: #fff; }
+.btn-small { padding: 4px 8px; font-size: 12px; }
+progress { width: 100%; height: 18px; margin-top: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+th, td { border: 1px solid #ddd; padding: 5px 6px; text-align: left; }
+th { background: #f0f1f3; }
+.table-scroll th { position: sticky; top: 0; }
+.table-scroll { max-height: 440px; overflow: auto; border: 1px solid #ddd; }
+.table-scroll td { white-space: nowrap; }
+.status { font-size: 13px; margin-top: 8px; padding: 8px; border-radius: 5px; white-space: pre-wrap; }
+.status.ok { background: #e6f4ea; color: #1e7e34; }
+.status.err { background: #fdeaea; color: #c0392b; }
+.status.info { background: #eaf2fd; color: #1b5faa; }
+.low-conf { background: #fff3cd; }
+.hint { font-size: 12px; color: #777; margin-top: 4px; }
+.cards { display: flex; gap: 16px; flex-wrap: wrap; }
+.card { flex: 1 1 300px; background: #fff; border-radius: 8px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.1); text-decoration: none; color: #222; }
+.card:hover { box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+.card h2 { font-size: 16px; margin: 0 0 6px; color: #2c3e50; }
+.card p { font-size: 13px; margin: 0; color: #555; }
+.privacy { font-size: 13px; line-height: 1.7; }
+.privacy li { margin-bottom: 4px; }

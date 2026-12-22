@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob: data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>願書OCRツール(ブラウザ版)</title>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header>
+  <h1>願書OCRツール(ブラウザ版)</h1>
+  <p>インストール不要。PDFもOCRも、このブラウザの中だけで処理します。</p>
+</header>
+<div class="wrap">
+  <div class="panel">
+    <label>① まず動作チェック(この端末で使えるか確認します)</label>
+    <button id="selfTestBtn">動作チェックを実行</button>
+    <div id="selfTestStatus" class="status info" style="display:none;"></div>
+    <div class="hint">初回はOCRモデル(約21MB)を読み込むため少し時間がかかります。2回目以降はブラウザに保存されて速くなります。</div>
+  </div>
+
+  <div class="cards">
+    <a class="card" href="template_designer.html">
+      <h2>② テンプレート作成</h2>
+      <p>サンプル願書PDFを読み込み、氏名・住所などの枠を指定して保存します。様式が変わったときもここで作り直せます。</p>
+    </a>
+    <a class="card" href="batch_process.html">
+      <h2>③ 一括読み取り</h2>
+      <p>テンプレートに従って複数の願書PDFを読み取り、Excelに出力します。</p>
+    </a>
+  </div>
+
+  <div class="panel" style="margin-top:16px;">
+    <label>郵便番号辞書(住所の自動補正に使用・任意)</label>
+    <div id="zipStatus" class="status info">確認中...</div>
+  </div>
+
+  <div class="panel privacy">
+    <label>個人情報の扱いについて</label>
+    <ul>
+      <li>願書PDF・切り出した画像・読み取り結果は、このブラウザの中だけで処理されます。どこにも送信されません。</li>
+      <li>このサイトの各ページには「このサイト自身以外とは通信しない」というブラウザの制限(Content-Security-Policy)を設定しています。万一プログラムが外部に送ろうとしても、ブラウザがブロックします。</li>
+      <li>ネットから読み込むのは、このサイトに置いてあるプログラムとOCRモデル(誰の個人情報も含まない)だけです。</li>
+      <li>確認したい場合は、F12キー →「ネットワーク」タブで、通信先がこのサイトだけであることを確認できます。</li>
+      <li>読み取り結果はページを閉じると消えます。必ず「Excelに出力」してから閉じてください。</li>
+    </ul>
+  </div>
+</div>
+<script type="module" src="assets/index.js"></script>
+</body>
+</html>
