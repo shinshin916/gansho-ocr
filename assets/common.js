@@ -90,28 +90,60 @@ export function releaseCanvas(c) {
 }
 
 // ---------------- OCRエンジン ----------------
+export function createOcrEngine(detName, recName) {
+  return PaddleOCR.create({
+    textDetectionModelName: detName,
+    textRecognitionModelName: recName,
+    textDetectionModelAsset: { url: new URL(`../models/${detName}.tar`, import.meta.url).href },
+    textRecognitionModelAsset: { url: new URL(`../models/${recName}.tar`, import.meta.url).href },
+    ortOptions: { backend: "wasm", wasmPaths: new URL("../vendor/ort/", import.meta.url).href },
+  });
+}
+
 let ocrPromise = null;
 
 export function getOcr() {
   if (!ocrPromise) {
-    ocrPromise = PaddleOCR.create({
-      textDetectionModelName: "PP-OCRv5_mobile_det",
-      textRecognitionModelName: "PP-OCRv5_mobile_rec",
-      textDetectionModelAsset: { url: new URL("../models/PP-OCRv5_mobile_det.tar", import.meta.url).href },
-      textRecognitionModelAsset: { url: new URL("../models/PP-OCRv5_mobile_rec.tar", import.meta.url).href },
-      ortOptions: { backend: "wasm", wasmPaths: new URL("../vendor/ort/", import.meta.url).href },
-    }).catch(err => { ocrPromise = null; throw err; });
+    // PP-OCRv6 small:日本語の手書き風テストで v5 mobile の約半分の誤り率(速度は約1.25倍)
+    ocrPromise = createOcrEngine("PP-OCRv6_small_det", "PP-OCRv6_small_rec")
+      .catch(err => { ocrPromise = null; throw err; });
   }
   return ocrPromise;
 }
 
-// 全角英数・全角ハイフンを半角に統一(NFKC)。
-// さらに「数字に挟まれた 一・ー・― など」は番地のハイフンを誤読したものとみなし半角「-」にする。
+// 中国語の字形(簡体字・日本では使わない繁体字)で出てしまった字を日本の字形に直す。
+// ※ 髙・齋・邊・濱・﨑・澤・廣・德・榮・惠・龍など、日本の人名で使われる旧字体は変換しない
+const CN_TO_JP = {
+  "內": "内", "黑": "黒", "戶": "戸", "鄉": "郷", "吳": "呉", "姬": "姫", "靑": "青", "淸": "清",
+  "硏": "研", "敎": "教", "綠": "緑", "錄": "録", "卽": "即", "旣": "既", "晚": "晩", "兩": "両",
+  "岛": "島", "县": "県", "东": "東", "门": "門", "马": "馬", "长": "長", "冈": "岡", "广": "広",
+  "泽": "沢", "滨": "浜", "桥": "橋", "边": "辺", "宫": "宮", "鸟": "鳥", "树": "樹", "华": "華",
+  "爱": "愛", "优": "優", "乐": "楽", "杨": "楊", "张": "張", "陈": "陳", "郑": "鄭", "赵": "趙",
+  "孙": "孫", "丰": "豊", "荣": "栄", "龙": "龍", "园": "園", "图": "図", "实": "実",
+  "铁": "鉄", "银": "銀", "钢": "鋼", "镇": "鎮", "陆": "陸", "阳": "陽", "阴": "陰", "际": "際",
+  "队": "隊", "间": "間", "关": "関", "开": "開", "绿": "緑", "纪": "紀", "红": "紅",
+  "织": "織", "绘": "絵", "结": "結", "丽": "麗", "义": "義", "达": "達", "过": "過",
+  "这": "這", "进": "進", "远": "遠", "连": "連", "选": "選", "尔": "爾", "们": "們", "伦": "倫",
+  "传": "伝", "伟": "偉", "侧": "側", "储": "儲", "师": "師", "帅": "帥", "带": "帯",
+};
+const CN_RE = new RegExp(Object.keys(CN_TO_JP).sort((a, b) => b.length - a.length).join("|"), "g");
+
+// カタカナの間に紛れた「八 力 口 工 夕 卜 二 ナ(漢字)」などをカタカナに直す(例:八イツ → ハイツ)
+// ※「ノ」「ヶ」「ヵ」は地名・人名で漢字と並ぶ(八ヶ岳・二ノ宮など)ので判定に使わない
+const KANJI_TO_KATA = { "八": "ハ", "力": "カ", "口": "ロ", "工": "エ", "夕": "タ", "卜": "ト", "二": "ニ", "才": "オ" };
+const KATA = "[ァ-ネハ-ヴヷ-ヺー]";
+
+// 全角英数・全角ハイフンを半角に統一(NFKC)し、よくある誤読パターンを補正する
 export function normalizeText(s) {
   let t = String(s ?? "").normalize("NFKC");
+  // 数字に挟まれた「一」「ー」「―」などは番地のハイフンの誤読 → 半角「-」
   t = t.replace(/(?<=\d)\s*[一ーｰ―‐−—–-]\s*(?=\d)/g, "-");
-  // カタカナの後ろの「一」「―」などは長音「ー」の誤読とみなす(例:コ一ポ → コーポ)
-  t = t.replace(/(?<=[ァ-ヺ])[一―‐−—–](?=[ァ-ヺー]|$)/g, "ー");
+  // カタカナの後ろの「一」「-」「―」などは長音「ー」の誤読(例:コ一ポ・コ-ポ → コーポ)
+  t = t.replace(/(?<=[ァ-ネハ-ヴヷ-ヺ])[一―‐−—–-](?=[ァ-ネハ-ヴヷ-ヺー]|$)/g, "ー");
+  // カタカナに隣接する紛らわしい漢字 → カタカナ
+  t = t.replace(new RegExp(`[八力口工夕卜二才](?=${KATA})|(?<=${KATA})[八力口工夕卜二才]`, "g"), ch => KANJI_TO_KATA[ch]);
+  // 中国語の字形 → 日本の字形
+  t = t.replace(CN_RE, m => CN_TO_JP[m]);
   return t.trim();
 }
 
@@ -122,8 +154,8 @@ function polyBox(poly) {
 }
 
 // 切り出した1項目の画像をOCRし、{text, confidence} を返す
-export async function ocrCanvas(canvas) {
-  const ocr = await getOcr();
+export async function ocrCanvas(canvas, engine = null) {
+  const ocr = engine || await getOcr();
   const [res] = await ocr.predict(canvas);
   const items = (res?.items || []).filter(it => it.text && it.text.trim());
   if (items.length === 0) return { text: "", confidence: 0 };
