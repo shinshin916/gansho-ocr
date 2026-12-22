@@ -9,3 +9,6 @@
 - js-yaml - MIT License
 - PDF.js (pdfjs-dist) - Apache License 2.0 - Mozilla Foundation
 - SheetJS Community Edition (xlsx) - Apache License 2.0
+- 氏名の読み辞書(dict/name_readings.json)- Mozc オープンソース辞書(dictionary_oss)の人名(姓・名)項目を抽出したもの
+  元データは IPAdic(NAIST)ほか。ライセンス全文は mozc-dictionary_oss_README_IPAdic.txt を参照
+- かな専用OCRモデル(models/PP-OCRv6_small_rec_kana.tar)- PP-OCRv6 small 認識モデルの出力候補を、かなに限定するよう改変したもの(Apache License 2.0)

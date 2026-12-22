@@ -147,6 +147,24 @@ export function normalizeText(s) {
   return t.trim();
 }
 
+// ---- ふりがな用の補正 ----
+// mode: "hira"(ひらがなで出力) / "kata"(カタカナで出力)
+const KANA_LOOKALIKE = { "力": "カ", "口": "ロ", "二": "ニ", "工": "エ", "夕": "タ", "卜": "ト", "八": "ハ", "一": "ー", "才": "オ", "千": "チ", "丶": "、" };
+export function normalizeKana(s, mode = "hira") {
+  let t = String(s ?? "");
+  // 離れて読まれた濁点・半濁点を前の字にくっつける(か゛→が、は゜→ぱ)
+  t = t.replace(/[゛ﾞ]/g, "\u3099").replace(/[゜ﾟ]/g, "\u309A");
+  t = t.normalize("NFKC");
+  t = t.replace(/[力口二工夕卜八一才千]/g, ch => KANA_LOOKALIKE[ch]);
+  if (mode === "hira") {
+    t = t.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+  } else {
+    t = t.replace(/[ぁ-ゖ]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0x60));
+  }
+  t = t.replace(/[\s　]+/g, " ").trim();
+  return t;
+}
+
 function polyBox(poly) {
   const xs = poly.map(p => (Array.isArray(p) ? p[0] : p.x));
   const ys = poly.map(p => (Array.isArray(p) ? p[1] : p.y));
@@ -172,7 +190,7 @@ export async function ocrCanvas(canvas, engine = null) {
   }
   const text = lines.map(l => l.items.sort((a, b) => a.b.x0 - b.b.x0).map(x => x.it.text).join("")).join("");
   const conf = items.reduce((s, it) => s + it.score, 0) / items.length;
-  return { text: normalizeText(text), confidence: Math.round(conf * 1000) / 1000 };
+  return { text: normalizeText(text), raw: text, confidence: Math.round(conf * 1000) / 1000 };
 }
 
 // ---------------- 郵便番号辞書 ----------------
@@ -317,13 +335,119 @@ export function correctAddressWithZip(ocrAddress, officialAddress) {
 }
 
 // ---------------- 1ページ分の処理 ----------------
+// ---------------- ふりがな:かな専用モデル + 氏名の読み辞書で照合 ----------------
+let kanaOcrPromise = null;
+export function getKanaOcr() {
+  if (!kanaOcrPromise) {
+    // 同じ PP-OCRv6 small の出力候補を「かな」だけに絞ったモデル(漢字・英字を出さない)
+    kanaOcrPromise = createOcrEngine("PP-OCRv6_small_det", "PP-OCRv6_small_rec_kana")
+      .catch(err => { kanaOcrPromise = null; throw err; });
+  }
+  return kanaOcrPromise;
+}
+
+let nameDictPromise = null;
+function loadNameDict() {
+  if (!nameDictPromise) {
+    nameDictPromise = fetch(new URL("../dict/name_readings.json", import.meta.url).href)
+      .then(r => (r.ok ? r.json() : null))
+      .catch(() => null);
+  }
+  return nameDictPromise;
+}
+
+const toKata = s => s.replace(/[ぁ-ゖ]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0x60));
+const toHira = s => s.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+
+export function editDistance(a, b) {
+  a = [...a]; b = [...b];
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+// 漢字の氏名から考えられる読み(姓+名)の候補を作る
+function readingCandidates(kanjiName, dict) {
+  const parts = String(kanjiName || "").trim().split(/\s+/).filter(Boolean);
+  const joined = parts.join("");
+  const splits = parts.length === 2 ? [parts] : [...Array(Math.max(0, [...joined].length - 1)).keys()].map(i => {
+    const ch = [...joined]; return [ch.slice(0, i + 1).join(""), ch.slice(i + 1).join("")];
+  });
+  const full = [], surOnly = [];
+  for (const [sur, giv] of splits) {
+    const S = dict.sur[sur], G = dict.giv[giv];
+    if (S && G) for (const a of S) for (const b of G) full.push({ sur: a, giv: b });
+    else if (S) for (const a of S) surOnly.push({ sur: a });
+  }
+  return { full, surOnly };
+}
+
+// OCRしたふりがな(ひらがな・空白なし)を、氏名の読み候補で補正する
+export function correctReading(ocrHira, kanjiName, dict) {
+  const r = ocrHira.replace(/\s/g, "");
+  if (!dict || !r || !kanjiName) return { text: null, note: "" };
+  const { full, surOnly } = readingCandidates(kanjiName, dict);
+  if (full.length) {
+    let best = null, tie = false;
+    for (const c of full) {
+      const d = editDistance(c.sur + c.giv, r);
+      if (!best || d < best.d) { best = { ...c, d }; tie = false; }
+      else if (d === best.d && c.sur + c.giv !== best.sur + best.giv) tie = true;
+    }
+    const limit = Math.max(1, Math.floor([...r].length * 0.25));
+    if (best.d === 0) return { text: best.sur + " " + best.giv, note: "辞書と一致" };
+    if (best.d <= limit && !tie) return { text: best.sur + " " + best.giv, note: "辞書で補正" };
+  }
+  if (surOnly.length) {
+    // 姓だけ辞書にある場合:先頭部分だけ照合して直す(名はOCRのまま)
+    let best = null;
+    for (const c of surOnly) for (const k of [0, -1, 1]) {
+      const len = [...c.sur].length + k; if (len <= 0) continue;
+      const d = editDistance(c.sur, [...r].slice(0, len).join(""));
+      if (!best || d < best.d || (d === best.d && len > best.len)) best = { sur: c.sur, len, d };
+    }
+    if (best && best.d <= 1) {
+      const rest = [...r].slice(best.len).join("");
+      return { text: best.sur + " " + rest, note: best.d === 0 ? "姓が辞書と一致" : "姓を辞書で補正" };
+    }
+  }
+  return { text: null, note: "辞書に候補なし" };
+}
+
+// ふりがな欄に対応する氏名欄(すぐ下、または横)を探す
+function findNameFieldFor(f, fields) {
+  const cy = f.yf + f.hf / 2;
+  let best = null;
+  for (const g of fields) {
+    if (g.type !== "name") continue;
+    const overlap = Math.min(f.xf + f.wf, g.xf + g.wf) - Math.max(f.xf, g.xf);
+    const dy = Math.abs((g.yf + g.hf / 2) - cy);
+    const score = dy - (overlap > 0 ? 0.05 : 0);
+    if (!best || score < best.score) best = { g, score };
+  }
+  return best ? best.g : null;
+}
+
+const KANA_TYPES = { furigana: "hira", furigana_kata: "kata" };
+
 export async function processPage(pageCanvas, fields) {
   const results = {};
   for (const f of fields) {
     const crop = cropField(pageCanvas, f);
     let r;
-    try { r = await ocrCanvas(crop); }
-    catch (e) { r = { text: "", confidence: 0, error: String(e?.message || e) }; }
+    try {
+      if (KANA_TYPES[f.type]) {
+        r = await ocrCanvas(crop, await getKanaOcr());
+        r.ocr_text = normalizeKana(r.raw, KANA_TYPES[f.type]);
+        r.text = r.ocr_text;
+      } else {
+        r = await ocrCanvas(crop);
+      }
+    } catch (e) { r = { text: "", confidence: 0, error: String(e?.message || e) }; }
     releaseCanvas(crop);
     if (f.type === "zipcode") {
       const z = extractZip(r.text);
@@ -341,6 +465,22 @@ export async function processPage(pageCanvas, fields) {
     results[f.name].corrected_address = c.corrected;
     results[f.name].zip_match_ratio = c.matchRatio;
     results[f.name].needs_review = c.needsReview;
+  }
+  // ふりがな欄があれば、対応する氏名の読み候補と照合して補正
+  const kanaFields = fields.filter(f => KANA_TYPES[f.type]);
+  if (kanaFields.length) {
+    const dict = await loadNameDict();
+    for (const f of kanaFields) {
+      const r = results[f.name];
+      if (r.error) continue;
+      const nameField = findNameFieldFor(f, fields);
+      const kanji = nameField ? results[nameField.name]?.text : "";
+      const c = correctReading(toHira(r.ocr_text || ""), kanji, dict);
+      r.reading_note = dict ? (nameField ? c.note : "対応する氏名欄なし") : "読み辞書なし";
+      if (c.text) r.text = KANA_TYPES[f.type] === "kata" ? toKata(c.text) : c.text;
+      // 辞書で確認できなかったもの・補正したものは目視確認の対象にする
+      r.needs_review = !(c.note === "辞書と一致");
+    }
   }
   return results;
 }

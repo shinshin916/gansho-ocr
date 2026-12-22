@@ -2,7 +2,7 @@ import { openPdf, renderPreview, renderPageAtDpi, processPage, releaseCanvas, sh
 
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
-const TYPE_LABEL = { name: "氏名", address: "住所", zipcode: "郵便番号", text: "その他" };
+const TYPE_LABEL = { name: "氏名", furigana: "ふりがな", furigana_kata: "フリガナ", address: "住所", zipcode: "郵便番号", text: "その他" };
 
 let pdfDoc = null;
 let bgCanvas = null;          // プレビュー画像
@@ -22,7 +22,7 @@ function redraw() {
   ctx.font = "13px sans-serif";
   fields.forEach(f => {
     const x = f.xf * imgW, y = f.yf * imgH, w = f.wf * imgW, h = f.hf * imgH;
-    ctx.strokeStyle = f.type === "name" ? "#e74c3c" : f.type === "zipcode" ? "#8e44ad" : f.type === "address" ? "#2980b9" : "#16a085";
+    ctx.strokeStyle = f.type === "name" ? "#e74c3c" : f.type.startsWith("furigana") ? "#d35400" : f.type === "zipcode" ? "#8e44ad" : f.type === "address" ? "#2980b9" : "#16a085";
     ctx.strokeRect(x, y, w, h);
     ctx.fillStyle = ctx.strokeStyle;
     ctx.fillRect(x, Math.max(0, y - 16), ctx.measureText(f.name).width + 8, 16);
@@ -47,10 +47,11 @@ function renderFieldTable() {
       tryText = escapeHtml(r.text || "(読めず)");
       if (f.type === "zipcode" && r.address_from_zipcode) tryText += `<br><small>→ ${escapeHtml(r.address_from_zipcode)}</small>`;
       if (f.type === "address" && r.corrected_address) tryText += `<br><small>補正案: ${escapeHtml(r.corrected_address)}</small>`;
+      if (f.type.startsWith("furigana")) tryText += `<br><small>OCRそのまま: ${escapeHtml(r.ocr_text || "")} / ${escapeHtml(r.reading_note || "")}</small>`;
     }
     const tr = document.createElement("tr");
     tr.innerHTML = `<td>${escapeHtml(f.name)}</td><td>${TYPE_LABEL[f.type] || escapeHtml(f.type)}</td>` +
-      `<td class="${r && r.confidence < 0.85 ? "low-conf" : ""}">${tryText}</td>` +
+      `<td class="${r && (r.confidence < 0.85 || (f.type.startsWith("furigana") && r.needs_review)) ? "low-conf" : ""}">${tryText}</td>` +
       `<td><button class="btn-danger btn-small" data-i="${i}">削除</button></td>`;
     tbody.appendChild(tr);
   });

@@ -2,6 +2,7 @@ import { openPdf, closePdf, countPdfPages, renderPageAtDpi, processPage, release
   autoLoadZipDict, loadZipFromFile, getZipSource } from "./common.js";
 
 const CONF_THRESHOLD = 0.85;
+const isKana = (f) => f.type === "furigana" || f.type === "furigana_kata";
 let template = null;
 let results = [];          // [{filename, fields:{name:{text, confidence, ...}}}]
 let stopRequested = false;
@@ -50,6 +51,7 @@ function buildResultHeader() {
     tr.insertAdjacentHTML("beforeend", `<th>${escapeHtml(f.name)}</th>`);
     if (f.type === "zipcode") tr.insertAdjacentHTML("beforeend", `<th>${escapeHtml(f.name)}(辞書照合住所)</th>`);
     if (f.type === "address") tr.insertAdjacentHTML("beforeend", `<th>${escapeHtml(f.name)}(郵便番号で補正案)</th>`);
+    if (isKana(f)) tr.insertAdjacentHTML("beforeend", `<th>${escapeHtml(f.name)}(OCRそのまま)</th><th>${escapeHtml(f.name)}(読み辞書)</th>`);
   });
 }
 
@@ -58,7 +60,9 @@ function appendResultRow(r) {
   let html = `<td>${escapeHtml(r.filename)}</td>`;
   template.fields.forEach(f => {
     const fr = r.fields[f.name] || { text: "", confidence: 0 };
-    html += `<td class="${fr.confidence < CONF_THRESHOLD ? "low-conf" : ""}">${escapeHtml(fr.text)}</td>`;
+    const low = fr.confidence < CONF_THRESHOLD || (isKana(f) && fr.needs_review !== false);
+    html += `<td class="${low ? "low-conf" : ""}">${escapeHtml(fr.text)}</td>`;
+    if (isKana(f)) html += `<td>${escapeHtml(fr.ocr_text || "")}</td><td>${escapeHtml(fr.reading_note || "")}</td>`;
     if (f.type === "zipcode") html += `<td>${escapeHtml(fr.address_from_zipcode || "")}</td>`;
     if (f.type === "address") {
       const needs = fr.needs_review !== false;
@@ -169,6 +173,7 @@ $("exportBtn").addEventListener("click", () => {
     header.push(f.name);
     if (f.type === "zipcode") header.push(f.name + "(辞書照合住所)");
     if (f.type === "address") header.push(f.name + "(郵便番号で補正案)", f.name + "(要確認)");
+    if (isKana(f)) header.push(f.name + "(OCRそのまま)", f.name + "(読み辞書)");
   });
   header.push("信頼度の低い項目");
   const rows = [header];
@@ -178,12 +183,13 @@ $("exportBtn").addEventListener("click", () => {
     template.fields.forEach(f => {
       const fr = r.fields[f.name] || { text: "", confidence: 0 };
       row.push(fr.text || "");
-      if (fr.confidence < CONF_THRESHOLD) low.push(f.name);
+      if (fr.confidence < CONF_THRESHOLD || (isKana(f) && fr.needs_review !== false && fr.reading_note !== undefined)) low.push(f.name);
       if (f.type === "zipcode") row.push(fr.address_from_zipcode || "");
       if (f.type === "address") {
         row.push(fr.corrected_address || "");
         row.push(fr.needs_review === false ? "" : "要確認");
       }
+      if (isKana(f)) row.push(fr.ocr_text || "", fr.reading_note || "");
     });
     row.push(r.error ? "エラー: " + r.error : low.join("、"));
     rows.push(row);
