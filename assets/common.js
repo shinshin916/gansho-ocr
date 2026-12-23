@@ -6,6 +6,7 @@
 
 import { PaddleOCR } from "../vendor/ocr/engine-entry.js";
 import * as pdfjsLib from "../vendor/pdfjs/pdf.min.mjs";
+import { readKanaField } from "./kana-line.js";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 
@@ -70,15 +71,16 @@ export async function renderPreview(pdf, pageIndex = 0) {
 }
 
 // テンプレートの割合座標(xf,yf,wf,hf)で切り出す
-export function cropField(pageCanvas, field) {
+export function cropField(pageCanvas, field, { padY = 0 } = {}) {
   const W = pageCanvas.width, H = pageCanvas.height;
+  const py = Math.round(field.hf * H * padY);
   const x = Math.max(0, Math.round(field.xf * W));
-  const y = Math.max(0, Math.round(field.yf * H));
+  const y = Math.max(0, Math.round(field.yf * H) - py);
   const w = Math.max(1, Math.min(W - x, Math.round(field.wf * W)));
-  const h = Math.max(1, Math.min(H - y, Math.round(field.hf * H)));
+  const h = Math.max(1, Math.min(H - y, Math.round(field.hf * H) + py * 2));
   const c = document.createElement("canvas");
   c.width = w; c.height = h;
-  const ctx = c.getContext("2d");
+  const ctx = c.getContext("2d", { willReadFrequently: true });
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, w, h);
   ctx.drawImage(pageCanvas, x, y, w, h, 0, 0, w, h);
@@ -148,6 +150,20 @@ export function normalizeText(s) {
 }
 
 // ---- ふりがな用の補正 ----
+// 小さい「ゃゅょ」は「き・し・ち…」などイ段の後ろにしか来ない。「っ」は語の先頭・末尾には来ない。
+// ありえない位置の小書き文字は、手書きの大きい字を小さく読んだものとみなして直す
+const I_ROW = new Set([..."きしちにひみりぎじぢびぴ"]);
+const SMALL_TO_LARGE = { "ゃ": "や", "ゅ": "ゆ", "ょ": "よ", "っ": "つ", "ぁ": "あ", "ぃ": "い", "ぅ": "う", "ぇ": "え", "ぉ": "お", "ゎ": "わ" };
+function fixSmallKana(t) {
+  const ch = [...t];
+  for (let i = 0; i < ch.length; i++) {
+    const c = ch[i], prev = i > 0 ? ch[i - 1] : " ", next = i < ch.length - 1 ? ch[i + 1] : " ";
+    if ("ゃゅょ".includes(c) && !I_ROW.has(prev)) ch[i] = SMALL_TO_LARGE[c];
+    else if (c === "っ" && (prev === " " || next === " " || !/[ぁ-ゖ]/.test(prev) || !/[ぁ-ゖ]/.test(next))) ch[i] = "つ";
+    else if ("ぁぃぅぇぉゎ".includes(c)) ch[i] = SMALL_TO_LARGE[c];
+  }
+  return ch.join("");
+}
 // mode: "hira"(ひらがなで出力) / "kata"(カタカナで出力)
 const KANA_LOOKALIKE = { "力": "カ", "口": "ロ", "二": "ニ", "工": "エ", "夕": "タ", "卜": "ト", "八": "ハ", "一": "ー", "才": "オ", "千": "チ", "丶": "、" };
 export function normalizeKana(s, mode = "hira") {
@@ -156,8 +172,10 @@ export function normalizeKana(s, mode = "hira") {
   t = t.replace(/[゛ﾞ]/g, "\u3099").replace(/[゜ﾟ]/g, "\u309A");
   t = t.normalize("NFKC");
   t = t.replace(/[力口二工夕卜八一才千]/g, ch => KANA_LOOKALIKE[ch]);
+  // ひらがなで小書き文字の位置を判定してから、指定の字種にそろえる
+  t = t.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+  t = fixSmallKana(t);
   if (mode === "hira") {
-    t = t.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
   } else {
     t = t.replace(/[ぁ-ゖ]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0x60));
   }
@@ -172,9 +190,9 @@ function polyBox(poly) {
 }
 
 // 切り出した1項目の画像をOCRし、{text, confidence} を返す
-export async function ocrCanvas(canvas, engine = null) {
+export async function ocrCanvas(canvas, engine = null, params = undefined) {
   const ocr = engine || await getOcr();
-  const [res] = await ocr.predict(canvas);
+  const [res] = await ocr.predict(canvas, params);
   const items = (res?.items || []).filter(it => it.text && it.text.trim());
   if (items.length === 0) return { text: "", confidence: 0 };
 
@@ -377,20 +395,21 @@ function readingCandidates(kanjiName, dict) {
   const splits = parts.length === 2 ? [parts] : [...Array(Math.max(0, [...joined].length - 1)).keys()].map(i => {
     const ch = [...joined]; return [ch.slice(0, i + 1).join(""), ch.slice(i + 1).join("")];
   });
-  const full = [], surOnly = [];
+  const full = [], surStrong = [], surWeak = [];
   for (const [sur, giv] of splits) {
     const S = dict.sur[sur], G = dict.giv[giv];
-    if (S && G) for (const a of S) for (const b of G) full.push({ sur: a, giv: b });
-    else if (S) for (const a of S) surOnly.push({ sur: a });
+    if (S && G) for (const a of S) { surStrong.push({ sur: a, kanjiLen: [...sur].length }); for (const b of G) full.push({ sur: a, giv: b }); }
+    else if (S && [...giv].length >= 1 && [...giv].length <= 3) for (const a of S) surWeak.push({ sur: a, kanjiLen: [...sur].length });
   }
-  return { full, surOnly };
+  // 名前が辞書にない場合は姓だけで直す。姓と名の切れ目が辞書で確かめられたものを優先
+  return { full, surOnly: surStrong.length ? surStrong : surWeak, surStrong: surStrong.length > 0 };
 }
 
 // OCRしたふりがな(ひらがな・空白なし)を、氏名の読み候補で補正する
 export function correctReading(ocrHira, kanjiName, dict) {
   const r = ocrHira.replace(/\s/g, "");
-  if (!dict || !r || !kanjiName) return { text: null, note: "" };
-  const { full, surOnly } = readingCandidates(kanjiName, dict);
+  if (!dict || !r || !kanjiName) return { text: null, note: "", dist: Infinity };
+  const { full, surOnly, surStrong } = readingCandidates(kanjiName, dict);
   if (full.length) {
     let best = null, tie = false;
     for (const c of full) {
@@ -399,23 +418,45 @@ export function correctReading(ocrHira, kanjiName, dict) {
       else if (d === best.d && c.sur + c.giv !== best.sur + best.giv) tie = true;
     }
     const limit = Math.max(1, Math.floor([...r].length * 0.25));
-    if (best.d === 0) return { text: best.sur + " " + best.giv, note: "辞書と一致" };
-    if (best.d <= limit && !tie) return { text: best.sur + " " + best.giv, note: "辞書で補正" };
+    if (best.d === 0) return { text: best.sur + " " + best.giv, note: "辞書と一致", dist: 0 };
+    if (best.d <= limit && !tie) return { text: best.sur + " " + best.giv, note: "辞書で補正", dist: best.d };
   }
   if (surOnly.length) {
-    // 姓だけ辞書にある場合:先頭部分だけ照合して直す(名はOCRのまま)
+    // 先頭部分だけ姓の読みと照合して直す(名はOCRのまま)
     let best = null;
-    for (const c of surOnly) for (const k of [0, -1, 1]) {
-      const len = [...c.sur].length + k; if (len <= 0) continue;
-      const d = editDistance(c.sur, [...r].slice(0, len).join(""));
-      if (!best || d < best.d || (d === best.d && len > best.len)) best = { sur: c.sur, len, d };
+    for (const c of surOnly) {
+      // この姓の読みが、OCR結果の先頭何文字ぶんに当たるか(同点なら短い方=名の側に字を残す)
+      let mine = null;
+      for (const k of [-1, 0, 1]) {
+        const len = [...c.sur].length + k; if (len <= 0) continue;
+        const d = editDistance(c.sur, [...r].slice(0, len).join(""));
+        if (!mine || d < mine.d) mine = { d, len };
+      }
+      const rl = [...c.sur].length;
+      // 姓どうしの比較:近い方、同点なら読みが長い方・漢字が長い方
+      const better = !best || mine.d < best.d || (mine.d === best.d && (rl > [...best.sur].length || (rl === [...best.sur].length && c.kanjiLen > best.kanjiLen)));
+      if (better) best = { sur: c.sur, len: mine.len, d: mine.d, kanjiLen: c.kanjiLen };
     }
-    if (best && best.d <= 1) {
+    const lim = surStrong && [...best.sur].length >= 4 ? 2 : 1;
+    if (best && best.d <= lim) {
       const rest = [...r].slice(best.len).join("");
-      return { text: best.sur + " " + rest, note: best.d === 0 ? "姓が辞書と一致" : "姓を辞書で補正" };
+      // 姓を直したあと、名の読み候補ともう一度照合する(例:ゆた → ゆうた)
+      const givs = [...new Set(full.filter(c => c.sur === best.sur).map(c => c.giv))];
+      if (rest && givs.length) {
+        let gb = null, gtie = false;
+        // 同点なら、OCRの結果が候補から字が抜けただけ(部分列)のものを優先(読み取りでは字の抜けが多いため)
+        const isSubseq = (sub, full) => { let i = 0; for (const ch of full) if (ch === [...sub][i]) i++; return i === [...sub].length; };
+        for (const gv of givs) {
+          const d = editDistance(gv, rest);
+          if (!gb || d < gb.d || (d === gb.d && isSubseq(rest, gv) && !isSubseq(rest, gb.gv))) { gb = { gv, d }; gtie = false; }
+          else if (d === gb.d && isSubseq(rest, gv) === isSubseq(rest, gb.gv)) gtie = true;
+        }
+        if (gb.d <= 1 && !gtie && [...rest].length >= 2) return { text: best.sur + " " + gb.gv, note: "辞書で補正", dist: 5 + best.d + gb.d };
+      }
+      return { text: best.sur + " " + rest, note: best.d === 0 ? "姓が辞書と一致" : "姓を辞書で補正", dist: 10 + best.d };
     }
   }
-  return { text: null, note: "辞書に候補なし" };
+  return { text: null, note: "辞書に候補なし", dist: Infinity };
 }
 
 // ふりがな欄に対応する氏名欄(すぐ下、または横)を探す
@@ -433,6 +474,8 @@ function findNameFieldFor(f, fields) {
 }
 
 const KANA_TYPES = { furigana: "hira", furigana_kata: "kata" };
+// 実物の願書18件で調べた結果、この5通りの読み方の候補から辞書で選ぶのが最も正確だった
+const KANA_READ_SETTINGS = [{ gamma: 1.0 }, { gamma: 2.5 }, { gamma: 1.6, whiteCut: 0.6 }, { gamma: 1.6, mode: "words" }, { gamma: 2.5, mode: "words" }];
 
 export async function processPage(pageCanvas, fields) {
   const results = {};
@@ -441,9 +484,27 @@ export async function processPage(pageCanvas, fields) {
     let r;
     try {
       if (KANA_TYPES[f.type]) {
-        r = await ocrCanvas(crop, await getKanaOcr());
-        r.ocr_text = normalizeKana(r.raw, KANA_TYPES[f.type]);
-        r.text = r.ocr_text;
+        // ふりがな欄:上下に少し広げて切り抜き、罫線除去+複数の前処理で読んだ候補を集める(選ぶのは後で)
+        const PAD = 0.22;
+        const wide = cropField(pageCanvas, f, { padY: PAD });
+        const padPx = Math.round(f.hf * pageCanvas.height * PAD);
+        const core = [padPx, wide.height - 1 - padPx];
+        const eng = await getKanaOcr();
+        const cands = [];
+        let segChars = 0;
+        for (const o of KANA_READ_SETTINGS) {
+          const k = await readKanaField(eng, wide, { ...o, core });
+          segChars = Math.max(segChars, k.chars || 0);
+          cands.push({ text: normalizeKana(k.text, "hira"), conf: k.confidence });
+        }
+        releaseCanvas(wide);
+        // 以前の方式(行の検出+認識)の結果も候補に入れる(きれいな字ではこちらが正確なことがある)
+        const old = await ocrCanvas(crop, eng);
+        cands.push({ text: normalizeKana(old.raw, "hira"), conf: old.confidence });
+        // 同点のときの比べ方:信頼度 ×(切り分けた字数に対して、読めた字数の割合)=字の抜けが少ないものを優先
+        for (const cd of cands) cd.score = cd.conf * Math.min(1, [...cd.text.replace(/\s/g, "")].length / Math.max(1, segChars));
+        const top = cands.reduce((m, x) => (x.score > m.score ? x : m), cands[0]);
+        r = { text: top.text, ocr_text: top.text, confidence: top.conf, candidates: cands };
       } else {
         r = await ocrCanvas(crop);
       }
@@ -475,7 +536,19 @@ export async function processPage(pageCanvas, fields) {
       if (r.error) continue;
       const nameField = findNameFieldFor(f, fields);
       const kanji = nameField ? results[nameField.name]?.text : "";
-      const c = correctReading(toHira(r.ocr_text || ""), kanji, dict);
+      // 候補の中から、氏名の読み辞書に一番よく合うものを選ぶ(同点なら信頼度の高いもの)
+      const cands = r.candidates && r.candidates.length ? r.candidates : [{ text: toHira(r.ocr_text || ""), conf: r.confidence }];
+      let best = null;
+      for (const cd of cands) {
+        const cr = correctReading(cd.text, kanji, dict);
+        const sc = cd.score ?? cd.conf;
+        if (!best || cr.dist < best.cr.dist || (cr.dist === best.cr.dist && sc > best.sc)) best = { cd, cr, sc };
+      }
+      const c = best.cr;
+      r.ocr_text = KANA_TYPES[f.type] === "kata" ? toKata(best.cd.text) : best.cd.text;
+      r.confidence = best.cd.conf;
+      r.text = r.ocr_text;
+      delete r.candidates;
       r.reading_note = dict ? (nameField ? c.note : "対応する氏名欄なし") : "読み辞書なし";
       if (c.text) r.text = KANA_TYPES[f.type] === "kata" ? toKata(c.text) : c.text;
       // 辞書で確認できなかったもの・補正したものは目視確認の対象にする
