@@ -5,7 +5,7 @@ enableDropZones();
 
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
-const TYPE_LABEL = { name: "氏名", furigana: "ふりがな", furigana_kata: "フリガナ", address: "住所", zipcode: "郵便番号", text: "その他" };
+const TYPE_LABEL = { name: "氏名", furigana: "ふりがな", furigana_kata: "フリガナ", address: "住所", zipcode: "郵便番号", number: "数字", text: "その他" };
 
 let pdfDoc = null;
 let bgCanvas = null;          // プレビュー画像
@@ -25,7 +25,7 @@ function redraw() {
   ctx.font = "13px sans-serif";
   fields.forEach(f => {
     const x = f.xf * imgW, y = f.yf * imgH, w = f.wf * imgW, h = f.hf * imgH;
-    ctx.strokeStyle = f.type === "name" ? "#e74c3c" : f.type.startsWith("furigana") ? "#d35400" : f.type === "zipcode" ? "#8e44ad" : f.type === "address" ? "#2980b9" : "#16a085";
+    ctx.strokeStyle = f.type === "name" ? "#e74c3c" : f.type.startsWith("furigana") ? "#d35400" : f.type === "zipcode" ? "#8e44ad" : f.type === "number" ? "#7f8c8d" : f.type === "address" ? "#2980b9" : "#16a085";
     ctx.strokeRect(x, y, w, h);
     ctx.fillStyle = ctx.strokeStyle;
     ctx.fillRect(x, Math.max(0, y - 16), ctx.measureText(f.name).width + 8, 16);

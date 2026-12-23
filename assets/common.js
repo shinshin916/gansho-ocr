@@ -10,7 +10,9 @@ import { readKanaField } from "./kana-line.js";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 
-export const PROCESS_DPI = 300;   // OCR用の描画解像度(Python版と同じ)
+export const PROCESS_DPI = 300;
+// 調査用:ブラウザのコンソールで localStorage.setItem("gansho_debug","1") とすると、ふりがなの候補を表示
+const DEBUG = (() => { try { return localStorage.getItem("gansho_debug") === "1"; } catch { return false; } })();   // OCR用の描画解像度(Python版と同じ)
 export const PREVIEW_MAX_SIDE = 1400;
 
 // ---------------- 共通UI ----------------
@@ -364,6 +366,37 @@ export function getKanaOcr() {
   return kanaOcrPromise;
 }
 
+// 数字専用モデル(数字・ハイフン・かっこ・スラッシュ・点だけを出す):郵便番号・電話番号など
+let numOcrPromise = null;
+export function getNumOcr() {
+  if (!numOcrPromise) {
+    numOcrPromise = createOcrEngine("PP-OCRv6_small_det", "PP-OCRv6_small_rec_num")
+      .catch(err => { numOcrPromise = null; throw err; });
+  }
+  return numOcrPromise;
+}
+
+// 数字欄の整形:全角→半角、いろいろな横棒→「-」、空白を詰める、前後のハイフンを除く
+export function normalizeNumber(s) {
+  let t = String(s ?? "").normalize("NFKC");
+  t = t.replace(/[ー―‐−—–－]/g, "-").replace(/\s+/g, "").replace(/-{2,}/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+  if (/^0[789]0\d{8}$/.test(t)) t = t.replace(/^(\d{3})(\d{4})(\d{4})$/, "$1-$2-$3");   // 携帯番号のハイフン抜け
+  return t;
+}
+
+// 郵便番号の整形:印刷の「〒」を数字(1など)と読んだものを取り除き、「123-4567」にそろえる
+export function formatZip(raw) {
+  const t = normalizeNumber(raw).replace(/[^\d-]/g, "");
+  let [a = "", ...rest] = t.split("-");
+  const b = rest.join("");
+  if (a.length === 4 && b.length <= 4) a = a.slice(1);     // 「〒890」→「1890」のように読んだもの
+  if (!b && a.length === 8) a = a.slice(1);
+  const digits = a + b;
+  if (digits.length === 7) return digits.slice(0, 3) + "-" + digits.slice(3);
+  if (digits.length < 3) return "";                          // 空欄(印刷の〒と-だけ)など
+  return b ? `${a}-${b}` : a;
+}
+
 let nameDictPromise = null;
 function loadNameDict() {
   if (!nameDictPromise) {
@@ -503,18 +536,18 @@ export async function processPage(pageCanvas, fields) {
         cands.push({ text: normalizeKana(old.raw, "hira"), conf: old.confidence });
         // 同点のときの比べ方:信頼度 ×(切り分けた字数に対して、読めた字数の割合)=字の抜けが少ないものを優先
         for (const cd of cands) cd.score = cd.conf * Math.min(1, [...cd.text.replace(/\s/g, "")].length / Math.max(1, segChars));
+        if (DEBUG) console.log("[kana]", f.name, JSON.stringify({ segChars, cands: cands.map(c => [c.text, +c.conf.toFixed(3), +c.score.toFixed(3)]) }));
         const top = cands.reduce((m, x) => (x.score > m.score ? x : m), cands[0]);
         r = { text: top.text, ocr_text: top.text, confidence: top.conf, candidates: cands };
+      } else if (f.type === "zipcode" || f.type === "number") {
+        r = await ocrCanvas(crop, await getNumOcr());
+        r.text = f.type === "zipcode" ? formatZip(r.raw) : normalizeNumber(r.raw);
       } else {
         r = await ocrCanvas(crop);
       }
     } catch (e) { r = { text: "", confidence: 0, error: String(e?.message || e) }; }
     releaseCanvas(crop);
-    if (f.type === "zipcode") {
-      const z = extractZip(r.text);
-      if (z) r.text = z.slice(0, 3) + "-" + z.slice(3);   // 〒の誤読などを除いて「123-4567」形式にそろえる
-      r.address_from_zipcode = lookupZip(r.text);
-    }
+    if (f.type === "zipcode") r.address_from_zipcode = lookupZip(r.text);
     results[f.name] = r;
   }
   // 郵便番号欄があれば、住所欄を補正
