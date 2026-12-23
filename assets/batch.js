@@ -1,5 +1,8 @@
+import { enableDropZones } from "./dropzone.js";
 import { openPdf, closePdf, countPdfPages, renderPageAtDpi, processPage, releaseCanvas, getOcr, showStatus, escapeHtml,
   autoLoadZipDict, loadZipFromFile, getZipSource } from "./common.js";
+
+enableDropZones();
 
 const CONF_THRESHOLD = 0.85;
 const isKana = (f) => f.type === "furigana" || f.type === "furigana_kata";

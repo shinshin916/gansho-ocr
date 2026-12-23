@@ -1,4 +1,7 @@
+import { enableDropZones } from "./dropzone.js";
 import { openPdf, renderPreview, renderPageAtDpi, processPage, releaseCanvas, showStatus, escapeHtml, autoLoadZipDict } from "./common.js";
+
+enableDropZones();
 
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");

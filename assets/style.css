@@ -39,3 +39,10 @@ th { background: #f0f1f3; }
 .card p { font-size: 13px; margin: 0; color: #555; }
 .privacy { font-size: 13px; line-height: 1.7; }
 .privacy li { margin-bottom: 4px; }
+/* ドラッグ&ドロップ */
+.visually-hidden-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+.dropzone { border: 2px dashed #aab2bd; border-radius: 8px; padding: 14px; text-align: center; font-size: 13px; color: #555; background: #fafbfc; cursor: pointer; transition: background .15s, border-color .15s; }
+.dropzone:hover, .dropzone:focus { border-color: #2c3e50; outline: none; }
+.dropzone.over { border-color: #2980b9; background: #eaf2fd; color: #1b5faa; }
+.dropzone.has-file { border-style: solid; border-color: #27ae60; background: #e6f4ea; color: #1e7e34; }
+.dropzone.flash { background: #fff3cd; }
