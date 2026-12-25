@@ -19,6 +19,11 @@
       <label>① サンプル願書PDFを選択</label>
       <input type="file" id="pdfInput" accept="application/pdf,.pdf">
     </div>
+    <div class="row">
+      <button id="detectBtn" class="btn-secondary">罫線から枠の候補を自動検出(表形式の書類向け)</button>
+      <button id="clearCandidatesBtn" class="btn-secondary btn-small">候補をクリア</button>
+      <div class="hint">表の罫線を検出し、枠の候補(灰色の点線)を作ります。項目名・種類を入力してから候補をクリックすると、その枠がそのまま項目として確定します。手動でドラッグして描く方法と併用できます。</div>
+    </div>
     <div id="canvasHolder">
       <canvas id="canvas" width="800" height="1100"></canvas>
     </div>
@@ -46,9 +51,9 @@
     <div class="hint" id="drawHint">PDFを読み込んでから「枠を描く」を押し、画像上をドラッグしてください。</div>
 
     <hr>
-    <label>定義済みの項目</label>
+    <label>定義済みの項目(↑↓でExcel出力時の列の順番を変更できます)</label>
     <table id="fieldTable">
-      <thead><tr><th>項目名</th><th>種類</th><th>試し読み</th><th></th></tr></thead>
+      <thead><tr><th>項目名</th><th>種類</th><th>試し読み</th><th>並び順・削除</th></tr></thead>
       <tbody></tbody>
     </table>
     <button id="tryOcrBtn" class="btn-secondary" style="margin-top:8px;">このサンプルで試し読み</button>

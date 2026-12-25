@@ -13,6 +13,7 @@ let imgW = 0, imgH = 0;
 let fields = [];              // {name, type, xf, yf, wf, hf}
 let tryResults = {};          // 試し読み結果
 let drawModeActive = false, drawing = false, drawStart = null, preview = null;
+let candidates = [];          // 自動検出した枠の候補 {xf,yf,wf,hf}
 
 autoLoadZipDict();
 
@@ -32,6 +33,17 @@ function redraw() {
     ctx.fillStyle = "#fff";
     ctx.fillText(f.name, x + 4, Math.max(12, y - 4));
   });
+  if (candidates.length) {
+    ctx.strokeStyle = "#999";
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1;
+    candidates.forEach((c, i) => {
+      const x = c.xf * imgW, y = c.yf * imgH, w = c.wf * imgW, h = c.hf * imgH;
+      ctx.strokeRect(x, y, w, h);
+    });
+    ctx.setLineDash([]);
+    ctx.lineWidth = 2;
+  }
   if (preview) {
     ctx.strokeStyle = "#27ae60";
     ctx.setLineDash([5, 3]);
@@ -39,6 +51,81 @@ function redraw() {
     ctx.setLineDash([]);
   }
 }
+
+// ---------------- 枠の候補を自動検出(罫線の交点から表のセルを推定) ----------------
+function groupRuns(indices, gap) {
+  const groups = [];
+  let cur = [];
+  for (const v of indices) {
+    if (cur.length && v - cur[cur.length - 1] > gap) { groups.push(cur); cur = []; }
+    cur.push(v);
+  }
+  if (cur.length) groups.push(cur);
+  return groups.map(g => Math.round(g.reduce((a, b) => a + b, 0) / g.length));
+}
+
+function detectCandidateBoxes(canvas) {
+  const w = canvas.width, h = canvas.height;
+  const octx = canvas.getContext("2d", { willReadFrequently: true });
+  const { data } = octx.getImageData(0, 0, w, h);
+  const lum = new Float32Array(w * h);
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    lum[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  }
+  const rowSum = new Float64Array(h), colSum = new Float64Array(w);
+  for (let y = 0; y < h; y++) {
+    let s = 0; const base = y * w;
+    for (let x = 0; x < w; x++) if (lum[base + x] < 128) s++;
+    rowSum[y] = s;
+  }
+  for (let x = 0; x < w; x++) {
+    let s = 0;
+    for (let y = 0; y < h; y++) if (lum[y * w + x] < 128) s++;
+    colSum[x] = s;
+  }
+  // 最大値の一定割合を線とみなす(罫線がページ全幅/全高を貫いていなくても拾える)
+  const rowMax = Math.max(1, ...rowSum), colMax = Math.max(1, ...colSum);
+  const rowThresh = rowMax * 0.6, colThresh = colMax * 0.6;
+  const rowIdx = []; for (let y = 0; y < h; y++) if (rowSum[y] > rowThresh) rowIdx.push(y);
+  const colIdx = []; for (let x = 0; x < w; x++) if (colSum[x] > colThresh) colIdx.push(x);
+  const rowLines = groupRuns(rowIdx, 3);
+  const colLines = groupRuns(colIdx, 3);
+
+  const cells = [];
+  const minW = w * 0.015, minH = h * 0.008, maxW = w * 0.6, maxH = h * 0.3;
+  const inset = 0.06; // 罫線を拾わないよう内側に少し縮める
+  for (let ri = 0; ri < rowLines.length - 1; ri++) {
+    const y1 = rowLines[ri], y2 = rowLines[ri + 1];
+    const ch = y2 - y1;
+    if (ch < minH || ch > maxH) continue;
+    for (let ci = 0; ci < colLines.length - 1; ci++) {
+      const x1 = colLines[ci], x2 = colLines[ci + 1];
+      const cw = x2 - x1;
+      if (cw < minW || cw > maxW) continue;
+      const ix = x1 + cw * inset, iy = y1 + ch * inset;
+      const iw = cw * (1 - inset * 2), ih = ch * (1 - inset * 2);
+      cells.push({ xf: ix / w, yf: iy / h, wf: iw / w, hf: ih / h });
+    }
+  }
+  return cells;
+}
+
+document.getElementById("detectBtn").addEventListener("click", () => {
+  if (!bgCanvas) { alert("先にサンプルPDFを読み込んでください"); return; }
+  candidates = detectCandidateBoxes(bgCanvas);
+  const st = document.getElementById("renderStatus");
+  if (candidates.length === 0) {
+    showStatus(st, "罫線が検出できず、候補を作れませんでした。手動で枠を描いてください。", "err");
+  } else {
+    showStatus(st, `枠の候補を${candidates.length}個検出しました。項目名・種類を入力してから候補をクリックすると、その枠が確定します(灰色の点線が候補です)。`, "ok");
+  }
+  redraw();
+});
+
+document.getElementById("clearCandidatesBtn").addEventListener("click", () => {
+  candidates = [];
+  redraw();
+});
 
 function renderFieldTable() {
   const tbody = document.querySelector("#fieldTable tbody");
@@ -55,11 +142,23 @@ function renderFieldTable() {
     const tr = document.createElement("tr");
     tr.innerHTML = `<td>${escapeHtml(f.name)}</td><td>${TYPE_LABEL[f.type] || escapeHtml(f.type)}</td>` +
       `<td class="${r && (r.confidence < 0.85 || (f.type.startsWith("furigana") && r.needs_review)) ? "low-conf" : ""}">${tryText}</td>` +
-      `<td><button class="btn-danger btn-small" data-i="${i}">削除</button></td>`;
+      `<td>` +
+      `<button class="btn-small" data-move="up" data-i="${i}" ${i === 0 ? "disabled" : ""} title="Excel出力の列順を上に">↑</button> ` +
+      `<button class="btn-small" data-move="down" data-i="${i}" ${i === fields.length - 1 ? "disabled" : ""} title="Excel出力の列順を下に">↓</button> ` +
+      `<button class="btn-danger btn-small" data-move="del" data-i="${i}">削除</button>` +
+      `</td>`;
     tbody.appendChild(tr);
   });
   tbody.querySelectorAll("button").forEach(btn => btn.addEventListener("click", () => {
-    fields.splice(parseInt(btn.dataset.i, 10), 1);
+    const i = parseInt(btn.dataset.i, 10);
+    const mv = btn.dataset.move;
+    if (mv === "del") {
+      fields.splice(i, 1);
+    } else if (mv === "up" && i > 0) {
+      [fields[i - 1], fields[i]] = [fields[i], fields[i - 1]];
+    } else if (mv === "down" && i < fields.length - 1) {
+      [fields[i + 1], fields[i]] = [fields[i], fields[i + 1]];
+    }
     renderFieldTable(); redraw();
   }));
 }
@@ -113,6 +212,23 @@ canvas.addEventListener("mouseup", () => {
     type: document.getElementById("fieldType").value,
     xf: r.x / imgW, yf: r.y / imgH, wf: r.w / imgW, hf: r.h / imgH,
   });
+  document.getElementById("fieldName").value = "";
+  renderFieldTable(); redraw();
+});
+
+// 自動検出した候補をクリックして項目として確定する
+canvas.addEventListener("click", (e) => {
+  if (drawModeActive || drawing || candidates.length === 0) return;
+  const name = document.getElementById("fieldName").value.trim();
+  if (!name) { alert("先に項目名を入力してください(種類も選んでから候補をクリックしてください)"); return; }
+  if (fields.some(f => f.name === name)) { alert("同じ項目名がすでにあります"); return; }
+  const p = pos(e);
+  const px = p.x / imgW, py = p.y / imgH;
+  const i = candidates.findIndex(c => px >= c.xf && px <= c.xf + c.wf && py >= c.yf && py <= c.yf + c.hf);
+  if (i === -1) return;
+  const c = candidates[i];
+  fields.push({ name, type: document.getElementById("fieldType").value, xf: c.xf, yf: c.yf, wf: c.wf, hf: c.hf });
+  candidates.splice(i, 1);
   document.getElementById("fieldName").value = "";
   renderFieldTable(); redraw();
 });
