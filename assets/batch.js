@@ -136,10 +136,11 @@ $("startBtn").addEventListener("click", async () => {
           const page = await renderPageAtDpi(doc, p);
           const fields = await processPage(page, template.fields);
           releaseCanvas(page);
-          const r = { filename: label, fields };
+          const r = { filename: label, fields, file: item.file, pageIndex: p };
           results.push(r);
           appendResultRow(r);
           $("exportBtn").disabled = false;   // 1件でも結果があれば出力可能
+          $("correctBtn").disabled = false;
         } catch (err) {
           recordError(label, err?.message || String(err));
         }
@@ -159,11 +160,107 @@ $("startBtn").addEventListener("click", async () => {
     running = false;
     $("startBtn").disabled = false;
     $("stopBtn").style.display = "none";
-    if (results.length > 0) $("exportBtn").disabled = false;
+    if (results.length > 0) { $("exportBtn").disabled = false; $("correctBtn").disabled = false; }
   }
 });
 
 $("stopBtn").addEventListener("click", () => { stopRequested = true; });
+
+// --- ひとりずつ確認・修正 ---
+let correctIdx = 0;
+let correctValidIndices = [];
+
+function rebuildResultTable() {
+  document.querySelector("#resultTable tbody").innerHTML = "";
+  results.forEach(r => {
+    if (r.error) appendResultRow({ filename: `${r.filename}(エラー: ${r.error})`, fields: {} });
+    else appendResultRow(r);
+  });
+}
+
+function applyCorrectZoom() {
+  const z = parseFloat($("correctZoom").value);
+  [$("correctLeftImg"), $("correctRightImg")].forEach(img => {
+    if (img.naturalWidth) img.style.width = (img.naturalWidth * z) + "px";
+  });
+}
+
+function clearCorrectBoxes() {
+  document.querySelectorAll(".correct-box, .correct-box-label").forEach(el => el.remove());
+}
+
+function buildCorrectBoxes(r) {
+  const wrap = $("correctRightWrap");
+  template.fields.forEach(f => {
+    const fr = r.fields[f.name] || (r.fields[f.name] = { text: "", confidence: 0 });
+    const low = () => fr.confidence < CONF_THRESHOLD || (isKana(f) && fr.needs_review !== false);
+
+    const label = document.createElement("div");
+    label.className = "correct-box-label";
+    label.style.left = (f.xf * 100) + "%";
+    label.style.top = `calc(${f.yf * 100}% - 2px)`;
+    label.textContent = f.name;
+    wrap.appendChild(label);
+
+    const box = document.createElement("textarea");
+    box.className = "correct-box" + (low() ? " low-conf-box" : "");
+    box.style.left = (f.xf * 100) + "%";
+    box.style.top = (f.yf * 100) + "%";
+    box.style.width = (f.wf * 100) + "%";
+    box.style.height = (f.hf * 100) + "%";
+    box.value = fr.text || "";
+    box.addEventListener("input", () => {
+      fr.text = box.value;
+      fr.confidence = 1;
+      fr.manually_corrected = true;
+      box.classList.remove("low-conf-box");
+    });
+    wrap.appendChild(box);
+  });
+}
+
+async function openCorrectOverlay() {
+  const ri = correctValidIndices[correctIdx];
+  const r = results[ri];
+  $("correctCounter").textContent = `${correctIdx + 1} / ${correctValidIndices.length} : ${r.filename}`;
+  $("correctPrevBtn").disabled = correctIdx === 0;
+  $("correctNextBtn").disabled = correctIdx === correctValidIndices.length - 1;
+  $("correctOverlay").classList.add("open");
+  clearCorrectBoxes();
+  $("correctLeftImg").removeAttribute("src");
+  $("correctRightImg").removeAttribute("src");
+
+  let doc = null;
+  try {
+    doc = await openPdf(r.file);
+    const canvas = await renderPageAtDpi(doc, r.pageIndex);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+    releaseCanvas(canvas);
+    $("correctLeftImg").onload = applyCorrectZoom;
+    $("correctRightImg").onload = () => { applyCorrectZoom(); buildCorrectBoxes(r); };
+    $("correctLeftImg").src = dataUrl;
+    $("correctRightImg").src = dataUrl;
+  } catch (err) {
+    alert("元画像の再表示に失敗しました: " + (err?.message || err));
+  } finally {
+    if (doc) await closePdf(doc);
+  }
+}
+
+$("correctBtn").addEventListener("click", () => {
+  correctValidIndices = results.map((r, i) => i).filter(i => !results[i].error);
+  if (correctValidIndices.length === 0) { alert("修正できるデータがありません(すべてエラーになっています)。"); return; }
+  correctIdx = 0;
+  openCorrectOverlay();
+});
+$("correctPrevBtn").addEventListener("click", () => { if (correctIdx > 0) { correctIdx--; openCorrectOverlay(); } });
+$("correctNextBtn").addEventListener("click", () => { if (correctIdx < correctValidIndices.length - 1) { correctIdx++; openCorrectOverlay(); } });
+$("correctZoom").addEventListener("change", applyCorrectZoom);
+$("correctCloseBtn").addEventListener("click", () => {
+  $("correctOverlay").classList.remove("open");
+  clearCorrectBoxes();
+  rebuildResultTable();
+});
 
 window.addEventListener("beforeunload", (e) => {
   if (running || results.length > 0) { e.preventDefault(); e.returnValue = ""; }

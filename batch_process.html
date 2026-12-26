@@ -40,10 +40,14 @@
   </div>
 
   <div class="panel">
-    <div style="display:flex; justify-content:space-between; align-items:center;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
       <label style="margin:0;">結果一覧(黄色 = 信頼度が低い/要確認。目視で確認してください)</label>
-      <button id="exportBtn" disabled>Excelに出力</button>
+      <div>
+        <button id="correctBtn" class="btn-secondary" disabled>ひとりずつ確認・修正する</button>
+        <button id="exportBtn" disabled>Excelに出力</button>
+      </div>
     </div>
+    <div class="hint">「ひとりずつ確認・修正する」では、元画像と読み取り結果を左右に並べて見比べながら、枠の中を直接書き換えて修正できます。修正後は必ず「Excelに出力」を押してください。</div>
     <div class="table-scroll">
       <table id="resultTable">
         <thead><tr id="resultHeader"><th>ファイル名</th></tr></thead>
@@ -52,6 +56,37 @@
     </div>
   </div>
 </div>
+
+<div id="correctOverlay">
+  <div class="correct-header">
+    <button id="correctPrevBtn" class="btn-secondary btn-small">◀ 前へ</button>
+    <button id="correctNextBtn" class="btn-secondary btn-small">次へ ▶</button>
+    <span id="correctCounter"></span>
+    <div class="spacer"></div>
+    <label style="color:#fff; margin:0; font-weight:normal; font-size:12px;">拡大:
+      <select id="correctZoom">
+        <option value="1">100%</option>
+        <option value="1.5" selected>150%</option>
+        <option value="2">200%</option>
+        <option value="3">300%</option>
+      </select>
+    </label>
+    <button id="correctCloseBtn" class="btn-danger btn-small">閉じる(一覧表に反映)</button>
+  </div>
+  <div class="correct-body">
+    <div class="correct-col">
+      <h3>元画像(拡大して見比べる用・編集不可)</h3>
+      <div class="correct-imgwrap" id="correctLeftWrap"><img id="correctLeftImg" alt="元画像"></div>
+    </div>
+    <div class="correct-col">
+      <h3>読み取り結果(枠の中をクリックして書き換えられます。黄色い枠は要確認)</h3>
+      <div class="correct-imgwrap" id="correctRightWrap">
+        <img id="correctRightImg" alt="読み取り対象画像">
+      </div>
+    </div>
+  </div>
+</div>
+
 <script type="module" src="assets/batch.js"></script>
 </body>
 </html>
