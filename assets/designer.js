@@ -1,5 +1,5 @@
 import { enableDropZones } from "./dropzone.js";
-import { openPdf, renderPreview, renderPageAtDpi, processPage, releaseCanvas, showStatus, escapeHtml, autoLoadZipDict } from "./common.js";
+import { openPdf, renderPreview, renderPageAtDpi, processPage, releaseCanvas, showStatus, escapeHtml, autoLoadZipDict, detectFrame } from "./common.js";
 
 enableDropZones();
 
@@ -14,6 +14,7 @@ let fields = [];              // {name, type, xf, yf, wf, hf}
 let tryResults = {};          // 試し読み結果
 let drawModeActive = false, drawing = false, drawStart = null, preview = null;
 let candidates = [];          // 自動検出した枠の候補 {xf,yf,wf,hf}
+let refFrame = null;          // このサンプルで検出した「罫線の外枠」(自動位置合わせの基準)
 
 autoLoadZipDict();
 
@@ -41,6 +42,16 @@ function redraw() {
       const x = c.xf * imgW, y = c.yf * imgH, w = c.wf * imgW, h = c.hf * imgH;
       ctx.strokeRect(x, y, w, h);
     });
+    ctx.setLineDash([]);
+    ctx.lineWidth = 2;
+  }
+  if (refFrame) {
+    ctx.strokeStyle = "#2980b9";
+    ctx.setLineDash([10, 6]);
+    ctx.lineWidth = 3;
+    const x = refFrame.fx0 * imgW, y = refFrame.fy0 * imgH;
+    const w = (refFrame.fx1 - refFrame.fx0) * imgW, h = (refFrame.fy1 - refFrame.fy0) * imgH;
+    ctx.strokeRect(x, y, w, h);
     ctx.setLineDash([]);
     ctx.lineWidth = 2;
   }
@@ -174,8 +185,12 @@ document.getElementById("pdfInput").addEventListener("change", async (e) => {
     bgCanvas = await renderPreview(pdfDoc, 0);
     imgW = bgCanvas.width; imgH = bgCanvas.height;
     tryResults = {};
+    refFrame = detectFrame(bgCanvas);
     redraw(); renderFieldTable();
-    showStatus(st, `読み込み完了(全${pdfDoc.numPages}ページ中1ページ目を表示)。枠を描いて項目を定義してください。`, "ok");
+    const frameMsg = refFrame
+      ? "罫線の外枠(青い点線)を検出しました。これを基準に、学校ごとの印字位置のズレを自動補正します。"
+      : "罫線の外枠を検出できませんでした(自動位置合わせは無効のまま保存されます。従来どおり座標は固定です)。";
+    showStatus(st, `読み込み完了(全${pdfDoc.numPages}ページ中1ページ目を表示)。枠を描いて項目を定義してください。\n${frameMsg}`, "ok");
   } catch (err) {
     showStatus(st, "PDFの読み込みに失敗しました: " + (err?.message || err), "err");
   }
@@ -256,7 +271,7 @@ document.getElementById("tryOcrBtn").addEventListener("click", async () => {
 document.getElementById("saveTemplateBtn").addEventListener("click", () => {
   if (fields.length === 0) { alert("項目が1つもありません"); return; }
   const formName = document.getElementById("formName").value.trim() || "untitled_form";
-  const blob = new Blob([JSON.stringify({ formName, fields }, null, 2)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ formName, fields, frame: refFrame || undefined }, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -273,6 +288,8 @@ document.getElementById("templateInput").addEventListener("change", async (e) =>
     fields = Array.isArray(data.fields) ? data.fields : [];
     document.getElementById("formName").value = data.formName || "";
     tryResults = {};
+    // このテンプレートに保存済みの基準枠があれば引き継ぐ(無ければ、次にPDFを読み込んだ時に新しく検出される)
+    if (data.frame && typeof data.frame.fx0 === "number") refFrame = data.frame;
     renderFieldTable(); redraw();
     showStatus(document.getElementById("renderStatus"), "テンプレートを読み込みました。サンプルPDFを読み込むと枠が重なって表示されます。", "ok");
   } catch (err) {

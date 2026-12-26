@@ -93,6 +93,82 @@ export function releaseCanvas(c) {
   if (c) { c.width = 0; c.height = 0; }
 }
 
+// ---------------- 自動位置合わせ(学校ごとの印刷ズレ補正) ----------------
+// 同じ様式でも、作成した学校の印刷システムによって、罫線の位置・大きさが
+// 微妙にずれることがある。テンプレート作成時に検出した「罫線の外枠」と、実際に読み込む
+// ページごとの「罫線の外枠」を比較し、そのズレの分だけ全項目の座標を自動的に
+// 伸縮・平行移動して補正する(学校ごとにテンプレートを作り直す必要をなくすための仕組み)。
+function computeGridLines(canvas) {
+  const w = canvas.width, h = canvas.height;
+  const octx = canvas.getContext("2d", { willReadFrequently: true });
+  const { data } = octx.getImageData(0, 0, w, h);
+  const lum = new Float32Array(w * h);
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    lum[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  }
+  const rowSum = new Float64Array(h), colSum = new Float64Array(w);
+  for (let y = 0; y < h; y++) {
+    let s = 0; const base = y * w;
+    for (let x = 0; x < w; x++) if (lum[base + x] < 128) s++;
+    rowSum[y] = s;
+  }
+  for (let x = 0; x < w; x++) {
+    let s = 0;
+    for (let y = 0; y < h; y++) if (lum[y * w + x] < 128) s++;
+    colSum[x] = s;
+  }
+  const rowMax = Math.max(1, ...rowSum), colMax = Math.max(1, ...colSum);
+  const rowThresh = rowMax * 0.6, colThresh = colMax * 0.6;
+  const rowIdx = []; for (let y = 0; y < h; y++) if (rowSum[y] > rowThresh) rowIdx.push(y);
+  const colIdx = []; for (let x = 0; x < w; x++) if (colSum[x] > colThresh) colIdx.push(x);
+  const group = (indices, gap) => {
+    const groups = []; let cur = [];
+    for (const v of indices) {
+      if (cur.length && v - cur[cur.length - 1] > gap) { groups.push(cur); cur = []; }
+      cur.push(v);
+    }
+    if (cur.length) groups.push(cur);
+    return groups.map(g => Math.round(g.reduce((a, b) => a + b, 0) / g.length));
+  };
+  return { rowLines: group(rowIdx, 3), colLines: group(colIdx, 3), w, h };
+}
+
+// ページ全体の罫線から、表の「外枠」を割合座標(0〜1)で検出する。
+// 罫線が少なすぎて検出できない場合は null を返す。
+export function detectFrame(canvas) {
+  const { rowLines, colLines, w, h } = computeGridLines(canvas);
+  if (rowLines.length < 2 || colLines.length < 2) return null;
+  return {
+    fx0: colLines[0] / w, fy0: rowLines[0] / h,
+    fx1: colLines[colLines.length - 1] / w, fy1: rowLines[rowLines.length - 1] / h,
+  };
+}
+
+// テンプレートの基準枠(refFrame)と、実際のページで検出した枠(pageFrame)のズレから、
+// 項目座標(xf/yf/wf/hf)をページごとに自動補正する。
+// 基準枠が無い/このページで検出できない場合は、補正せず元の座標のまま返す(後方互換)。
+export function alignFieldsToFrame(fields, refFrame, pageCanvas) {
+  if (!refFrame) return { fields, aligned: false };
+  const refW = refFrame.fx1 - refFrame.fx0, refH = refFrame.fy1 - refFrame.fy0;
+  if (!(refW > 0.05) || !(refH > 0.05)) return { fields, aligned: false };
+  const pageFrame = detectFrame(pageCanvas);
+  if (!pageFrame) return { fields, aligned: false };
+  const pageW = pageFrame.fx1 - pageFrame.fx0, pageH = pageFrame.fy1 - pageFrame.fy0;
+  if (!(pageW > 0.05) || !(pageH > 0.05)) return { fields, aligned: false };
+  const mapped = fields.map(f => {
+    const relX = (f.xf - refFrame.fx0) / refW;
+    const relY = (f.yf - refFrame.fy0) / refH;
+    return {
+      ...f,
+      xf: pageFrame.fx0 + relX * pageW,
+      yf: pageFrame.fy0 + relY * pageH,
+      wf: (f.wf / refW) * pageW,
+      hf: (f.hf / refH) * pageH,
+    };
+  });
+  return { fields: mapped, aligned: true };
+}
+
 // ---------------- OCRエンジン ----------------
 export function createOcrEngine(detName, recName) {
   return PaddleOCR.create({
@@ -510,8 +586,14 @@ const KANA_TYPES = { furigana: "hira", furigana_kata: "kata" };
 // 実物の願書18件で調べた結果、この5通りの読み方の候補から辞書で選ぶのが最も正確だった
 const KANA_READ_SETTINGS = [{ gamma: 1.0 }, { gamma: 2.5 }, { gamma: 1.6, whiteCut: 0.6 }, { gamma: 1.6, mode: "words" }, { gamma: 2.5, mode: "words" }];
 
-export async function processPage(pageCanvas, fields) {
-  const results = {};
+export async function processPage(pageCanvas, fields, refFrame = null) {
+  let aligned = false;
+  if (refFrame) {
+    const r = alignFieldsToFrame(fields, refFrame, pageCanvas);
+    fields = r.fields;
+    aligned = r.aligned;
+  }
+  const results = { __aligned: aligned };
   for (const f of fields) {
     const crop = cropField(pageCanvas, f);
     let r;

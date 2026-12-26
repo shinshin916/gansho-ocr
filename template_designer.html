@@ -18,6 +18,7 @@
     <div class="row">
       <label>① サンプル願書PDFを選択</label>
       <input type="file" id="pdfInput" accept="application/pdf,.pdf">
+      <div class="hint">読み込むと、罫線の外枠を自動検出して基準として保存します(画像上の青い点線)。これにより、学校ごとに印字位置が多少ずれていても、一括読み取り時にその学校のページに合わせて座標を自動補正できます。</div>
     </div>
     <div class="row">
       <button id="detectBtn" class="btn-secondary">罫線から枠の候補を自動検出(表形式の書類向け)</button>

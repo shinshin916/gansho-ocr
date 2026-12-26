@@ -107,7 +107,7 @@ $("startBtn").addEventListener("click", async () => {
     }
     bar.max = total;
 
-    let done = 0, errorCount = 0;
+    let done = 0, errorCount = 0, alignedCount = 0;
     const tStart = performance.now();
     const recordError = (label, msg) => {
       errorCount++;
@@ -134,8 +134,9 @@ $("startBtn").addEventListener("click", async () => {
         showStatus(st, `処理中... (${done + 1} / ${total}) ${label}` + (eta !== null ? `\n残り時間の目安:約${eta}分` : ""), "info");
         try {
           const page = await renderPageAtDpi(doc, p);
-          const fields = await processPage(page, template.fields);
+          const fields = await processPage(page, template.fields, template.frame);
           releaseCanvas(page);
+          if (fields.__aligned) alignedCount++;
           const r = { filename: label, fields, file: item.file, pageIndex: p };
           results.push(r);
           appendResultRow(r);
@@ -149,10 +150,13 @@ $("startBtn").addEventListener("click", async () => {
       await closePdf(doc);
     }
 
+    const alignNote = template.frame
+      ? `\n自動位置合わせ(学校ごとの印字ズレ補正): ${total - errorCount}件中${alignedCount}件に適用${alignedCount < total - errorCount ? "(検出できなかった分は元の座標のまま読み取りました。ズレがある場合は「ひとりずつ確認・修正する」で見比べてください)" : ""}`
+      : "";
     if (stopRequested) {
-      showStatus(st, `中断しました(${done} / ${total}件まで処理済み)。「Excelに出力」でここまでの結果を出力できます。`, "info");
+      showStatus(st, `中断しました(${done} / ${total}件まで処理済み)。「Excelに出力」でここまでの結果を出力できます。${alignNote}`, "info");
     } else {
-      showStatus(st, `完了: ${total}件中 ${total - errorCount}件成功 / ${errorCount}件エラー。黄色セルは目視で確認してください。`, errorCount > 0 ? "err" : "ok");
+      showStatus(st, `完了: ${total}件中 ${total - errorCount}件成功 / ${errorCount}件エラー。黄色セルは目視で確認してください。${alignNote}`, errorCount > 0 ? "err" : "ok");
     }
   } catch (err) {
     showStatus(st, "エラー: " + (err?.message || err), "err");
